@@ -1,0 +1,702 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Melodymap - find artists like the ones you love</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;800&family=Figtree:wght@400;600&display=swap" rel="stylesheet">
+<script src="/d3.min.js"></script>
+<script>window.d3||document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"><\/script>')</script>
+<style>
+:root{--bg:#fbfbfe;--ink:#1b1b2f;--muted:#6b6a86;--line:#e4e3f0;--accent:#5b3df5;--soft:#eeeafe}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif}
+h1,h2,h3{font-family:'Bricolage Grotesque',Figtree,system-ui,sans-serif;line-height:1.1;margin:0 0 12px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header{display:flex;gap:16px;align-items:center;flex-wrap:wrap;padding:12px 24px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5}
+.brand{font:800 24px 'Bricolage Grotesque',system-ui;color:var(--accent);text-decoration:none}
+.search{position:relative;flex:1;min-width:220px;max-width:520px}
+input,button{font:inherit}
+input[type=text],input[type=email],input[type=password],input[type=number]{width:100%;padding:10px 14px;border:1px solid var(--line);border-radius:10px;background:#fff}
+#results{position:absolute;left:0;right:0;top:100%;margin-top:4px;background:#fff;border:1px solid var(--line);border-radius:10px;display:none;overflow:hidden;box-shadow:0 8px 24px rgba(27,27,47,.12)}
+#results a{display:block;padding:10px 14px;color:inherit;text-decoration:none}
+#results a:hover,#results a:focus{background:var(--soft)}
+#nav{display:flex;gap:8px;align-items:center;margin-left:auto;flex-wrap:wrap}
+.btn{padding:8px 16px;border-radius:999px;border:1px solid var(--line);background:#fff;cursor:pointer;color:var(--ink);text-decoration:none;display:inline-block}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.danger,.err{color:#c0264b}
+.btn.wide{display:block;width:100%;text-align:left;margin-bottom:8px;border-radius:10px}
+main{max-width:1120px;margin:0 auto;padding:32px 24px 64px}
+.muted{color:var(--muted)}.small{font-size:14px}
+.hero{font-size:clamp(32px,5vw,54px);font-weight:800;max-width:14em}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0}
+.chip{padding:6px 14px;border-radius:999px;border:1px solid var(--line);background:#fff;cursor:pointer}
+.chip.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.artists{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));column-gap:28px}
+.artist{display:flex;gap:12px;align-items:center;padding:12px 4px;border-bottom:1px solid var(--line);color:inherit;text-decoration:none}
+.artist:hover strong{color:var(--accent)}
+.artist>span:nth-child(2){flex:1}
+.dot{width:12px;height:12px;border-radius:50%;flex:none}
+.pop{font-weight:600;color:var(--muted)}
+.head{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:24px}
+.head h1{font-size:clamp(30px,4.5vw,48px);font-weight:800}
+.tag{display:inline-block;margin:0 6px 6px 0;padding:2px 12px;border-radius:999px;font-size:14px;border:1.5px solid var(--c);color:var(--ink)}
+.two{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:36px}
+.sim{list-style:none;margin:0;padding:0}
+.sim a{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:10px 4px;border-bottom:1px solid var(--line);color:inherit;text-decoration:none}
+.sim a:hover strong{color:var(--accent)}
+.score{display:flex;gap:8px;align-items:center;font-weight:600;font-size:14px;white-space:nowrap}
+.bar{width:64px;height:6px;border-radius:3px;background:var(--line);overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accent)}
+#net svg{width:100%;height:auto;display:block}
+#net .nm{font-size:15px;fill:var(--ink);paint-order:stroke;stroke:#fff;stroke-width:4px;stroke-linejoin:round}
+#net .pc{font-size:12px;fill:var(--muted);paint-order:stroke;stroke:#fff;stroke-width:4px;stroke-linejoin:round}
+#net .me{font-size:17px;font-weight:800}
+#net .ringlbl{font-size:11px;fill:#8a87ad;paint-order:stroke;stroke:#fff;stroke-width:3px;stroke-linejoin:round}
+#net .spoke{stroke:#cfcbee;fill:none}
+#net .spoke.hot{stroke:var(--accent)}
+#net .nd{cursor:pointer;outline:none}
+#net .nd:hover circle,#net .nd:focus circle{stroke:var(--accent);stroke-width:3.5}
+.two.net{grid-template-columns:minmax(0,4fr) minmax(0,8fr)}
+.songs{width:100%;border-collapse:collapse;margin-top:8px}
+.songs td{padding:10px 8px;border-bottom:1px solid var(--line)}
+.songs td:last-child{text-align:right}
+.songs-h{margin-top:40px}
+dialog{border:1px solid var(--line);border-radius:16px;padding:24px;width:min(420px,92vw);color:var(--ink)}
+dialog::backdrop{background:rgba(27,27,47,.4)}
+dialog label{display:block;margin-bottom:12px;font-weight:600}
+dialog label input{margin-top:4px;font-weight:400}
+fieldset{border:1px solid var(--line);border-radius:10px;margin:0 0 12px}
+.ck{display:inline-block!important;width:50%;font-weight:400!important;margin:0!important}
+.ck input{width:auto!important;margin-right:6px}
+.actions,.inline{display:flex;gap:8px;margin-top:12px}
+.plist{list-style:none;margin:16px 0;padding:0}
+.plb{display:flex;justify-content:space-between;width:100%;padding:10px 12px;border:0;border-bottom:1px solid var(--line);background:none;cursor:pointer;text-align:left}
+.plb.on{background:var(--soft);font-weight:600}
+#toast{position:fixed;bottom:24px;left:50%;transform:translate(-50%,20px);background:var(--ink);color:#fff;padding:10px 20px;border-radius:999px;opacity:0;pointer-events:none;transition:.2s}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+@media(max-width:860px){#net{overflow-x:auto}#net svg{min-width:640px}.two,.two.net{grid-template-columns:minmax(0,1fr)}header{padding:12px 16px}main{padding:24px 16px}}
+.badge{display:inline-block;min-width:18px;margin-left:6px;padding:0 6px;border-radius:999px;background:#c0264b;color:#fff;font-size:12px;line-height:18px;text-align:center}
+.pill{display:inline-block;padding:2px 10px;border-radius:999px;background:var(--soft);color:var(--accent);font-size:13px;font-weight:600;white-space:nowrap}
+.pill.off{background:#fde8ee;color:#c0264b}.pill.live{background:#e3f6ef;color:#17795f}
+.av{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:50%;color:#fff;font:700 18px Figtree,system-ui;font-style:normal;flex:none}
+.av.lg{width:72px;height:72px;font-size:30px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px;margin-top:12px}
+.pcard{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:#fff}
+.pname{display:flex;gap:12px;align-items:center;color:inherit;text-decoration:none;min-width:0}
+.pname.big{gap:18px}.pname small{display:block;max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pright{display:flex;flex-direction:column;gap:6px;align-items:flex-end}
+.feed{list-style:none;margin:16px 0;padding:0}
+.feed li{display:flex;gap:12px;align-items:center;padding:12px 4px;border-bottom:1px solid var(--line)}
+.feed a{color:var(--accent);text-decoration:none;font-weight:600}
+.feed .when{margin-left:auto;font-size:13px;color:var(--muted);white-space:nowrap}
+.chat{height:340px;overflow-y:auto;border:1px solid var(--line);border-radius:12px;background:#fff;padding:12px;display:flex;flex-direction:column;gap:8px}
+.chat.short{height:220px}
+.bub{align-self:flex-start;max-width:78%;padding:8px 12px;border-radius:14px;background:var(--soft);word-wrap:break-word}
+.bub.me{align-self:flex-end;background:var(--accent);color:#fff}
+.bub small{display:block;font-size:11px;opacity:.7;margin-top:2px}
+.bub b{display:block;font-size:12px;opacity:.8}
+.inline input[type=text]{flex:1}
+.np{padding:20px;border-radius:16px;background:var(--ink);color:#fff;margin-bottom:16px}
+.np h2{margin:0 0 4px;font-size:26px}.np .muted{color:#b9b8d6}
+.prog{height:6px;border-radius:3px;background:#3a3a55;margin:16px 0 6px;overflow:hidden}
+.prog i{display:block;height:100%;background:#9d8bff;width:0}
+.ctl{display:flex;gap:8px;margin-top:14px;align-items:center}
+.ctl .btn{background:#2a2a45;color:#fff;border-color:#3a3a55}.ctl .btn.primary{background:var(--accent);border-color:var(--accent)}
+.sim li.cur strong{color:var(--accent)}
+.sim li{display:flex;justify-content:space-between;gap:12px;padding:10px 4px;border-bottom:1px solid var(--line)}
+.banner{padding:12px 16px;border-radius:12px;background:var(--soft);margin-bottom:16px;border:1px solid #d9d1fb}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:16px 0 24px}
+.stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin-bottom:24px}
+.stat{padding:14px;border:1px solid var(--line);border-radius:12px;background:#fff}
+.stat b{display:block;font:800 28px 'Bricolage Grotesque',system-ui}.stat span{font-size:13px;color:var(--muted)}
+.tbl{width:100%;border-collapse:collapse;font-size:14px}
+.tbl th{text-align:left;color:var(--muted);font-weight:600;padding:8px 6px;border-bottom:2px solid var(--line)}
+.tbl td{padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:middle}
+.tbl .btn{padding:4px 10px;font-size:13px;margin:0 4px 4px 0}
+.scroll{overflow-x:auto}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:28px}
+textarea{width:100%;padding:10px 14px;border:1px solid var(--line);border-radius:10px;font:inherit}
+@media(max-width:860px){.row2{grid-template-columns:1fr}}
+.btn.yt{color:#c4302b;border-color:#f0c4c2;font-size:14px;padding:4px 12px}
+.btn.yt:hover{background:#fdeceb}
+.sim li .muted{white-space:nowrap}
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="#/">Melodymap</a>
+  <div class="search">
+    <input type="text" id="q" placeholder="Search an artist, like Coldplay" autocomplete="off" aria-label="Search artists">
+    <div id="results"></div>
+  </div>
+  <nav id="nav"></nav>
+</header>
+<main id="view"></main>
+<dialog id="dlg"></dialog>
+<div id="toast" role="status"></div>
+
+<script>
+const $=s=>document.querySelector(s), view=$('#view'), dlg=$('#dlg');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const PAL=['#5b3df5','#0f9d8a','#e2683c','#d63f8c','#3c8be2','#a3a02b','#7a4fd0','#2b8f5f','#c0264b','#6b6a86'];
+const gc=g=>{let h=0;for(const c of g||'')h=(h*31+c.charCodeAt(0))%997;return PAL[h%PAL.length]};
+const first=g=>(g||'').split(', ')[0];
+const fmt=d=>Math.floor(d/60)+':'+String(d%60).padStart(2,'0');
+const ytOK=u=>/^https:\/\/((www|m|music)\.)?(youtube\.com|youtu\.be)\//i.test(u||'');
+const watch=s=>ytOK(s.youtube_url)?`<a class="btn yt" href="${esc(s.youtube_url)}" target="_blank" rel="noopener noreferrer" title="Watch on YouTube">&#9654; Watch</a>`:'';
+const go=h=>location.hash===h?route():(location.hash=h);
+let me={loggedIn:false}, GEN=[];
+
+async function api(u,m='GET',b){
+  const h={'Content-Type':'application/json'},uid=sessionStorage.getItem('uid');
+  if(uid)h['X-User-Id']=uid;                 // each browser tab can act as a different account
+  const r=await fetch(u,{method:m,headers:h,body:b?JSON.stringify(b):undefined});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(j.error||r.statusText);
+  return j;
+}
+function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2600)}
+function modal(html){dlg.innerHTML=html;dlg.showModal()}
+dlg.addEventListener('click',e=>{if(e.target===dlg)dlg.close()});
+
+/* ---------- nav + auth ---------- */
+async function refreshMe(){
+  me=await api('/api/me');
+  if(me.loggedIn&&!sessionStorage.getItem('uid'))sessionStorage.setItem('uid',me.user_id);   // pin this tab
+  renderNav();
+}
+function accountsModal(){
+  const A=me.accounts||[];
+  modal(`<h3>Accounts on this browser</h3><p class="muted small">Each browser tab can use a different account. Choose one for this tab, or log in with another.</p>
+   ${A.map(a=>`<button class="btn wide acct" data-u="${a.user_id}">${esc(a.username)}${me.loggedIn&&a.user_id===me.user_id?' <span class="pill live">this tab</span>':''}</button>`).join('')||'<p class="muted">No accounts yet.</p>'}
+   <div class="actions"><button class="btn primary" id="addacct">Log in with another account</button><button type="button" class="btn" onclick="dlg.close()">Close</button></div>`);
+  dlg.querySelectorAll('.acct').forEach(b=>b.onclick=async()=>{sessionStorage.setItem('uid',b.dataset.u);dlg.close();await refreshMe();go('#/');toast('Switched account')});
+  $('#addacct').onclick=()=>authModal();
+}
+function renderNav(){
+  $('#nav').innerHTML=me.loggedIn
+   ?`<a class="btn" href="#/feed">Feed</a><a class="btn" href="#/people">People</a><a class="btn" href="#/parties">Parties</a><a class="btn" href="#/messages">Messages${me.unread?`<b class="badge">${me.unread}</b>`:''}</a><a class="btn" href="#/playlists">Playlists</a>${me.role==='ADMIN'?'<a class="btn" href="#/admin">Admin</a>':''}<a class="btn" href="#/u/${me.user_id}">${esc(me.username)}</a><button class="btn" id="sw2">Accounts</button><button class="btn" id="out">Log out</button>`
+   :`<a class="btn" href="#/playlists">Playlists</a>${(me.accounts||[]).length?'<button class="btn" id="sw2">Accounts</button>':''}<button class="btn primary" id="in">Log in</button>`;
+  if($('#sw2'))$('#sw2').onclick=accountsModal;
+  if($('#in'))$('#in').onclick=()=>authModal();
+  if($('#out'))$('#out').onclick=async()=>{await api('/api/logout','POST');sessionStorage.setItem('uid','0');await refreshMe();toast('Logged out');go('#/')};
+}
+function authModal(mode='login'){
+  const reg=mode==='register';
+  modal(`<form id="af"><h3>${reg?'Create account':'Log in'}</h3>
+   ${reg?'<label>Username<input type="text" name="username" required></label>':''}
+   <label>Email<input type="email" name="email" required></label>
+   <label>Password<input type="password" name="password" required minlength="6"></label>
+   <p class="err" id="ae"></p>
+   <div class="actions"><button class="btn primary">${reg?'Create account':'Log in'}</button>
+   <button type="button" class="btn" id="sw">${reg?'I have an account':'Create an account'}</button></div></form>`);
+  $('#sw').onclick=()=>authModal(reg?'login':'register');
+  $('#af').onsubmit=async e=>{
+    e.preventDefault();const f=Object.fromEntries(new FormData(e.target));
+    try{
+      if(reg)await api('/api/register','POST',f);
+      const lr=await api('/api/login','POST',{email:f.email,password:f.password});
+      sessionStorage.setItem('uid',lr.user_id);          // this tab now acts as the account it just logged into
+      dlg.close();await refreshMe();route();toast('Logged in');
+    }catch(x){$('#ae').textContent=x.message}
+  };
+}
+
+/* ---------- search ---------- */
+let tm;
+const hideRes=()=>{$('#results').style.display='none'};
+$('#q').addEventListener('input',e=>{
+  clearTimeout(tm);const q=e.target.value.trim();
+  if(!q)return hideRes();
+  tm=setTimeout(async()=>{
+    const r=await api('/api/search?q='+encodeURIComponent(q));
+    $('#results').innerHTML=r.length?r.map(a=>`<a href="#/artist/${a.artist_id}"><strong>${esc(a.artist_name)}</strong> <small class="muted">${esc(a.genres)}</small></a>`).join(''):`<a>No artist matches "${esc(q)}"</a>`;
+    $('#results').style.display='block';
+  },180);
+});
+$('#q').addEventListener('keydown',e=>{if(e.key==='Enter'){const a=$('#results a[href]');if(a)a.click()}});
+$('#results').addEventListener('click',()=>{hideRes();$('#q').value=''});
+document.addEventListener('click',e=>{if(!e.target.closest('.search'))hideRes()});
+
+/* ---------- home ---------- */
+const artistRow=a=>`<a class="artist" href="#/artist/${a.artist_id}"><i class="dot" style="background:${gc(first(a.genres))}"></i><span><strong>${esc(a.artist_name)}</strong><br><small class="muted">${esc(a.genres)}</small></span><span class="pop">${a.popularity}</span></a>`;
+async function homeView(gid){
+  if(!GEN.length)GEN=await api('/api/genres');
+  const list=await api('/api/artists/top'+(gid?'?genre_id='+gid:''));
+  view.innerHTML=`<h1 class="hero">Pick an artist. See who sounds closest.</h1>
+   <p class="muted">Search above, or start from a popular artist.</p>
+   <div class="chips"><button class="chip ${gid?'':'on'}" data-g="">All</button>${GEN.map(g=>`<button class="chip ${gid==g.genre_id?'on':''}" data-g="${g.genre_id}">${esc(g.genre_name)}</button>`).join('')}</div>
+   <div class="artists">${list.map(artistRow).join('')}</div>`;
+  view.querySelectorAll('.chip').forEach(b=>b.onclick=()=>homeView(b.dataset.g||null));
+  api('/api/announcements').then(a=>{if(a.length&&view.querySelector('.hero'))view.insertAdjacentHTML('afterbegin',a.map(x=>`<div class="banner"><strong>Announcement</strong> &middot; ${esc(x.message)}</div>`).join(''))}).catch(()=>{});
+}
+
+/* ---------- artist page ---------- */
+async function artistView(id){
+  view.innerHTML='<p class="muted">Loading...</p>';
+  if(!GEN.length)GEN=await api('/api/genres');
+  let a,sim,g;
+  try{[a,sim,g]=await Promise.all([api('/api/artists/'+id),api(`/api/artists/${id}/similar?limit=10`),api(`/api/artists/${id}/graph?limit=10`)])}
+  catch(e){view.innerHTML=`<p class="err">${esc(e.message)}</p>`;return}
+  const adm=me.role==='ADMIN';
+  view.innerHTML=`<div class="head"><div><h1>${esc(a.artist_name)}</h1>
+    <div>${a.genres?a.genres.split(', ').map(x=>`<span class="tag" style="--c:${gc(x)}">${esc(x)}</span>`).join(''):'<span class="muted">No genres yet</span>'}</div>
+    <p class="muted">Popularity ${a.popularity} out of 100</p></div>
+    ${adm?'<div><button class="btn" id="ed">Edit</button> <button class="btn danger" id="del">Delete</button></div>':''}</div>
+   <div class="two net"><section><h2>Similar artists</h2>
+    ${sim.length?`<ol class="sim">${sim.map(s=>`<li><a href="#/artist/${s.artist_id}"><span><strong>${esc(s.artist_name)}</strong><br><small class="muted">${esc(s.genres)}</small></span><span class="score"><span class="bar"><i style="width:${Math.round(s.similarity_score*100)}%"></i></span>${Math.round(s.similarity_score*100)}%</span></a></li>`).join('')}</ol>`
+      :'<p class="muted">No matches yet. Add a genre to this artist to build them.</p>'}</section>
+    <section><h2>Similarity map</h2><div id="net"></div><p class="muted small">The closer an artist sits to the centre, the more similar it is. Each ring is a match percentage. Hover for details, click an artist to re-centre.</p></section></div>
+   <h2 class="songs-h">Songs</h2>
+   <table class="songs">${a.songs.map(s=>`<tr><td>${esc(s.song_name)}</td><td class="muted">${esc(s.album_name)}</td><td>${fmt(s.duration)}</td><td>${watch(s)} <button class="btn add" data-s="${s.song_id}">Add to playlist</button>${adm?` <button class="btn setlink" data-s="${s.song_id}">Set link</button> <button class="btn danger dsong" data-s="${s.song_id}">Delete</button>`:''}</td></tr>`).join('')}</table>`;
+  drawGraph($('#net'),g);
+  view.querySelectorAll('.add').forEach(b=>b.onclick=()=>addToPlaylist(+b.dataset.s));
+  if(adm){
+    $('#ed').onclick=()=>artistModal(a);
+    view.querySelectorAll('.setlink').forEach(b=>b.onclick=async()=>{
+      const u=prompt('Paste a YouTube link for this song (leave empty to reset to a YouTube search):','');if(u===null)return;
+      try{await api(`/api/admin/songs/${b.dataset.s}/youtube`,'PUT',{url:u.trim()});toast('Link saved');artistView(id)}catch(x){toast(x.message)}});
+    view.querySelectorAll('.dsong').forEach(b=>b.onclick=async()=>{if(!confirm('Delete this song? It is removed from every playlist.'))return;
+      await api('/api/admin/songs/'+b.dataset.s,'DELETE');toast('Song deleted');artistView(id)});
+    $('#del').onclick=async()=>{if(!confirm(`Delete ${a.artist_name}? Their albums, songs and matches are removed too.`))return;
+      await api('/api/admin/artists/'+a.artist_id,'DELETE');toast('Artist deleted');go('#/')};
+  }
+}
+
+/* ---------- similarity map: concentric rings ---------- */
+/* Distance from the centre = how similar the artist is. The most similar artist sits on the
+   innermost ring; as similarity drops the ring (and the distance) grows. */
+function drawGraph(el,{nodes}){
+  const W=780,H=640,cx=W/2,cy=H/2,R0=120,R1=250;
+  const c=nodes.find(d=>d.center), others=nodes.filter(d=>!d.center).sort((a,b)=>b.similarity_score-a.similarity_score);
+  const svg=d3.select(el).html('').append('svg').attr('viewBox',`0 0 ${W} ${H}`).attr('role','img')
+    .attr('aria-label',`Artists similar to ${c.artist_name}. The closer to the centre, the more similar.`);
+  const wrap=n=>{                                   // long names go on two lines
+    if(n.length<=14||!n.includes(' '))return [n];
+    let best=-1;[...n].forEach((ch,i)=>{if(ch===' '&&(best<0||Math.abs(i-n.length/2)<Math.abs(best-n.length/2)))best=i});
+    return [n.slice(0,best),n.slice(best+1)];
+  };
+  // backdrop + the centre artist
+  svg.append('circle').attr('cx',cx).attr('cy',cy).attr('r',R1+28).attr('fill','#faf9ff');
+  const reduce=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches, dur=reduce?0:650;
+  const drawCentre=()=>{
+    svg.append('circle').attr('cx',cx).attr('cy',cy).attr('r',30).attr('fill','#5b3df5').attr('stroke','#fff').attr('stroke-width',3);
+    wrap(c.artist_name).forEach((t,i)=>svg.append('text').attr('class','nm me').attr('x',cx).attr('y',cy+54+i*19).attr('text-anchor','middle').text(t));
+  };
+  if(!others.length){
+    drawCentre();
+    svg.append('text').attr('class','pc').attr('x',cx).attr('y',cy+110).attr('text-anchor','middle').text('No similar artists yet');
+    return;
+  }
+  // the scale: pick a tidy range of match percentages that covers the results
+  const sc=others.map(d=>d.similarity_score), spread=Math.max(...sc)-Math.min(...sc);
+  const tick=spread<=.2?.05:spread<=.4?.1:.2;
+  let lo=Math.floor(Math.min(...sc)/tick+1e-9)*tick, hi=Math.ceil(Math.max(...sc)/tick-1e-9)*tick;
+  if(hi-lo<2*tick){lo=Math.max(0,+(lo-tick).toFixed(2));hi=Math.min(1,+(hi+tick).toFixed(2));}   // few or identical scores: pad so they sit on a middle ring
+  if(hi-lo<tick)hi=lo+tick;
+  const rOf=s=>R0+(hi-Math.max(lo,Math.min(hi,s)))/(hi-lo)*(R1-R0);
+  const rings=[];for(let v=lo;v<=hi+1e-9;v+=tick)rings.push(+v.toFixed(2));
+  // rings, labelled with the match percentage
+  svg.append('g').selectAll('circle').data(rings).join('circle').attr('cx',cx).attr('cy',cy).attr('r',rOf)
+    .attr('fill','none').attr('stroke','#d8d5f0').attr('stroke-width',1.3).attr('stroke-dasharray','5 6');
+  svg.append('g').selectAll('text').data(rings).join('text').attr('class','ringlbl').attr('x',cx).attr('y',v=>cy-rOf(v)+4)
+    .attr('text-anchor','middle').text(v=>Math.round(v*100)+'%');
+  // place the artists: most similar first, clockwise from the top
+  const n=others.length, step=2*Math.PI/n, start=-Math.PI/2+(n>1?step/2:Math.PI/3);
+  others.forEach((d,i)=>{d.t=start+i*step;d.r=rOf(d.similarity_score);d.x=cx+d.r*Math.cos(d.t);d.y=cy+d.r*Math.sin(d.t)});
+  const go2=(e,d)=>go('#/artist/'+d.artist_id);
+  const spokes=svg.append('g').selectAll('line').data(others).join('line').attr('class','spoke')
+    .attr('x1',cx).attr('y1',cy).attr('x2',cx).attr('y2',cy).attr('stroke-width',d=>1+d.similarity_score*2.5)
+    .each(function(d){d.spoke=this});
+  spokes.transition().duration(dur).attr('x2',d=>d.x).attr('y2',d=>d.y);
+  drawCentre();
+  const rad=11,lh=15;
+  const node=svg.append('g').selectAll('g').data(others).join('g').attr('class','nd').attr('tabindex',0)
+    .attr('transform',`translate(${cx},${cy})`).on('click',go2).on('keydown',(e,d)=>{if(e.key==='Enter')go2(e,d)})
+    .on('mouseenter',(e,d)=>d.spoke.classList.add('hot')).on('mouseleave',(e,d)=>d.spoke.classList.remove('hot'))
+    .on('focus',(e,d)=>d.spoke.classList.add('hot')).on('blur',(e,d)=>d.spoke.classList.remove('hot'));
+  node.append('title').text(d=>`${d.artist_name}: ${Math.round(d.similarity_score*100)}% match${d.genres?' ('+d.genres+')':''}`);
+  node.append('circle').attr('r',rad).attr('fill',d=>gc(first(d.genres))).attr('stroke','#fff').attr('stroke-width',2.5);
+  node.each(function(d){
+    const g=d3.select(this), cs=Math.cos(d.t), sn=Math.sin(d.t);
+    const lines=[...wrap(d.artist_name).map(t=>({t,k:'nm'})),{t:Math.round(d.similarity_score*100)+'% match',k:'pc'}];
+    const anchor=cs>.2?'start':cs<-.2?'end':'middle', ax=(rad+9)*cs, ay=(rad+9)*sn;
+    const y0=anchor==='middle'?(sn<0?ay-(lines.length-1)*lh-4:ay+lh):ay-(lines.length-1)*lh/2+4;
+    lines.forEach((l,i)=>g.append('text').attr('class',l.k).attr('x',ax).attr('y',y0+i*lh).attr('text-anchor',anchor).text(l.t));
+  });
+  node.transition().duration(dur).attr('transform',d=>`translate(${d.x},${d.y})`);
+}
+
+/* ---------- playlists ---------- */
+async function addToPlaylist(sid){
+  if(!me.loggedIn)return authModal();
+  const pls=await api('/api/playlists');
+  modal(`<h3>Add to playlist</h3>
+   ${pls.map(p=>`<button class="btn wide pl" data-p="${p.playlist_id}">${esc(p.playlist_name)} (${p.song_count})</button>`).join('')||'<p class="muted">You have no playlists yet.</p>'}
+   <form id="np" class="inline"><input type="text" name="name" placeholder="New playlist name" required><button class="btn primary">Create and add</button></form>
+   <div class="actions"><button type="button" class="btn" onclick="dlg.close()">Close</button></div>`);
+  const add=async p=>{try{await api(`/api/playlists/${p}/songs`,'POST',{song_id:sid});dlg.close();toast('Added to playlist')}catch(x){toast(x.message)}};
+  dlg.querySelectorAll('.pl').forEach(b=>b.onclick=()=>add(b.dataset.p));
+  $('#np').onsubmit=async e=>{e.preventDefault();const r=await api('/api/playlists','POST',{name:new FormData(e.target).get('name')});add(r.playlist_id)};
+}
+async function playlistsView(pid){
+  if(!me.loggedIn){
+    view.innerHTML='<h1>Playlists</h1><p class="muted">Log in to build playlists.</p><button class="btn primary" id="li">Log in</button>';
+    $('#li').onclick=()=>authModal();return;
+  }
+  const pls=await api('/api/playlists');
+  pid=pid||(pls[0]&&pls[0].playlist_id);
+  const songs=pid?await api('/api/playlists/'+pid):[];
+  view.innerHTML=`<h1>Playlists</h1><div class="two"><section>
+   <form id="np" class="inline"><input type="text" name="name" placeholder="New playlist name" required><button class="btn primary">Create</button></form>
+   <ul class="plist">${pls.map(p=>`<li><button class="plb ${p.playlist_id==pid?'on':''}" data-p="${p.playlist_id}">${esc(p.playlist_name)}<small class="muted">${p.song_count} songs${p.is_public?' &middot; public':''}</small></button></li>`).join('')}</ul></section>
+   <section>${pid?`<table class="songs">${songs.map(s=>`<tr><td>${esc(s.song_name)}</td><td class="muted">${esc(s.artist_name)}</td><td>${fmt(s.duration)}</td><td>${watch(s)} <button class="btn rm" data-s="${s.song_id}">Remove</button></td></tr>`).join('')}</table>
+     ${songs.length?'':'<p class="muted">This playlist is empty. Add songs from any artist page.</p>'}
+     <p><button class="btn" id="tg">${(pls.find(p=>p.playlist_id==pid)||{}).is_public?'Make private':'Share publicly'}</button> <a class="btn" href="#/pl/${pid}">Open page</a> <button class="btn primary" id="sp">Start a listening party</button> <button class="btn danger" id="dp">Delete playlist</button></p>`:'<p class="muted">Create a playlist, then add songs from any artist page.</p>'}</section></div>`;
+  $('#np').onsubmit=async e=>{e.preventDefault();const r=await api('/api/playlists','POST',{name:new FormData(e.target).get('name')});toast('Playlist created');playlistsView(r.playlist_id)};
+  view.querySelectorAll('.plb').forEach(b=>b.onclick=()=>playlistsView(+b.dataset.p));
+  view.querySelectorAll('.rm').forEach(b=>b.onclick=async()=>{await api(`/api/playlists/${pid}/songs/${b.dataset.s}`,'DELETE');toast('Removed');playlistsView(pid)});
+  if($('#tg'))$('#tg').onclick=async()=>{const c=pls.find(p=>p.playlist_id==pid);await api('/api/playlists/'+pid,'PUT',{is_public:!c.is_public});toast(c.is_public?'Now private':'Now public, your followers can see it');playlistsView(pid)};
+  if($('#sp'))$('#sp').onclick=()=>startParty(pid,(pls.find(p=>p.playlist_id==pid)||{}).playlist_name);
+  if($('#dp'))$('#dp').onclick=async()=>{if(confirm('Delete this playlist?')){await api('/api/playlists/'+pid,'DELETE');toast('Playlist deleted');playlistsView()}};
+}
+
+/* ---------- admin: add / edit artist ---------- */
+async function artistModal(a){
+  if(!GEN.length)GEN=await api('/api/genres');
+  const have=(a?.genres||'').split(', ');
+  modal(`<form id="afm"><h3>${a?'Edit artist':'Add artist'}</h3>
+   <label>Name<input type="text" name="name" required value="${a?esc(a.artist_name):''}"></label>
+   <label>Popularity (0 to 100)<input type="number" name="popularity" min="0" max="100" required value="${a?a.popularity:50}"></label>
+   <fieldset><legend>Genres</legend>${GEN.map(g=>`<label class="ck"><input type="checkbox" name="g" value="${g.genre_id}" ${have.includes(g.genre_name)?'checked':''}>${esc(g.genre_name)}</label>`).join('')}</fieldset>
+   <p class="err" id="ae"></p>
+   <div class="actions"><button class="btn primary">${a?'Save changes':'Add artist'}</button><button type="button" class="btn" onclick="dlg.close()">Cancel</button></div></form>`);
+  $('#afm').onsubmit=async e=>{
+    e.preventDefault();const fd=new FormData(e.target);
+    const body={name:fd.get('name'),popularity:+fd.get('popularity'),genre_ids:fd.getAll('g')};
+    try{
+      let id=a&&a.artist_id;
+      if(a)await api('/api/admin/artists/'+id,'PUT',body);
+      else id=(await api('/api/admin/artists','POST',body)).artist_id;
+      dlg.close();toast(a?'Changes saved':'Artist added');go('#/artist/'+id);
+    }catch(x){$('#ae').textContent=x.message}
+  };
+}
+
+/* =====================================================================
+   SOCIAL + PARTIES + ADMIN  (added)
+   ===================================================================== */
+let poll=null, tick2=null;
+function stopPoll(){if(poll){clearInterval(poll);poll=null}if(tick2){clearInterval(tick2);tick2=null}}
+const hm=t=>t?new Date(t).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'';
+const dt=t=>t?new Date(t).toLocaleString([],{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'';
+const pct=m=>Math.round((m||0)*100)+'%';
+const avatar=(n,cls='')=>`<i class="av ${cls}" style="background:${gc(n)}">${esc((n||'?')[0].toUpperCase())}</i>`;
+function gate(title){
+  if(me.loggedIn)return false;
+  view.innerHTML=`<h1>${title}</h1><p class="muted">Log in to continue.</p><button class="btn primary" id="li">Log in</button>`;
+  $('#li').onclick=()=>authModal();return true;
+}
+function bindFollow(after){
+  view.querySelectorAll('.fol').forEach(b=>b.onclick=async e=>{
+    e.preventDefault();
+    try{const r=await api(`/api/users/${b.dataset.u}/follow`,'POST');toast(r.following?'Following':'Unfollowed');
+      if(after)after();else{b.textContent=r.following?'Following':'Follow';b.classList.toggle('primary',!r.following)}
+    }catch(x){toast(x.message)}
+  });
+}
+
+/* ---------- people ---------- */
+const personCard=u=>`<div class="pcard"><a href="#/u/${u.user_id}" class="pname">${avatar(u.username)}<span><strong>${esc(u.username)}</strong><small class="muted">${esc(u.bio||'')}</small></span></a>
+  <div class="pright"><span class="pill">${pct(u.match_score)} match</span><button class="btn fol ${u.i_follow?'':'primary'}" data-u="${u.user_id}">${u.i_follow?'Following':'Follow'}</button></div></div>`;
+async function peopleView(q=''){
+  if(gate('People'))return;
+  const [sug,list]=await Promise.all([api('/api/suggestions'),api('/api/users'+(q?'?q='+encodeURIComponent(q):''))]);
+  view.innerHTML=`<h1>People</h1><p class="muted">Match compares the artists and genres in your playlists.</p>
+   <form id="pq" class="inline"><input type="text" name="q" value="${esc(q)}" placeholder="Find someone by username"><button class="btn">Search</button></form>
+   ${q?'':`<h2 style="margin-top:28px">People you may like</h2><div class="cards">${sug.map(personCard).join('')||'<p class="muted">No suggestions yet. Add songs to a playlist to get matches.</p>'}</div>`}
+   <h2 style="margin-top:28px">${q?'Results':'Everyone'}</h2><div class="cards">${list.map(personCard).join('')||'<p class="muted">Nobody found.</p>'}</div>`;
+  $('#pq').onsubmit=e=>{e.preventDefault();peopleView(new FormData(e.target).get('q').trim())};
+  bindFollow();
+}
+
+/* ---------- profile ---------- */
+async function profileView(id){
+  if(gate('Profile'))return;
+  const u=await api('/api/users/'+id);
+  view.innerHTML=`<div class="head"><div class="pname big">${avatar(u.username,'lg')}<div><h1>${esc(u.username)}</h1>
+    <p class="muted">${esc(u.bio||(u.is_self?'Add a bio so people know your taste.':'No bio yet.'))}</p>
+    <p><a href="#" id="fl">${u.followers} followers</a> &middot; <a href="#" id="fg">${u.following} following</a>${u.match!=null?` &middot; <span class="pill">${pct(u.match)} taste match with you</span>`:''}</p></div></div>
+    <div>${u.is_self?'<button class="btn" id="eb">Edit bio</button>'
+      :`<button class="btn fol ${u.i_follow?'':'primary'}" data-u="${u.user_id}">${u.i_follow?'Following':'Follow'}</button> <a class="btn" href="#/messages/${u.user_id}">Message</a>`}</div></div>
+   <div class="two"><section><h2>Top artists</h2>${u.top_artists.length?`<ol class="sim">${u.top_artists.map(a=>`<li><strong>${esc(a.artist_name)}</strong><span class="muted">${a.songs} songs</span></li>`).join('')}</ol>`:'<p class="muted">Nothing shared yet.</p>'}</section>
+    <section><h2>Playlists</h2>${u.playlists.length?`<ol class="sim">${u.playlists.map(p=>`<li><a href="#/pl/${p.playlist_id}"><strong>${esc(p.playlist_name)}</strong></a><span class="muted">${p.song_count} songs ${u.is_self&&!p.is_public?'&middot; private':''}</span></li>`).join('')}</ol>`:'<p class="muted">No public playlists.</p>'}</section></div>`;
+  bindFollow(()=>profileView(id));
+  const list=async kind=>{const r=await api(`/api/users/${id}/connections?type=${kind}`);
+    modal(`<h3>${kind==='followers'?'Followers':'Following'}</h3>${r.map(x=>`<a class="btn wide" href="#/u/${x.user_id}" onclick="dlg.close()">${esc(x.username)}</a>`).join('')||'<p class="muted">Nobody yet.</p>'}<div class="actions"><button class="btn" onclick="dlg.close()">Close</button></div>`)};
+  $('#fl').onclick=e=>{e.preventDefault();list('followers')};
+  $('#fg').onclick=e=>{e.preventDefault();list('following')};
+  if(u.is_self)$('#eb').onclick=()=>{
+    modal(`<form id="bf"><h3>Your bio</h3><label>Tell people about your taste<textarea name="bio" rows="3" maxlength="200">${esc(u.bio||'')}</textarea></label>
+     <div class="actions"><button class="btn primary">Save</button><button type="button" class="btn" onclick="dlg.close()">Cancel</button></div></form>`);
+    $('#bf').onsubmit=async e=>{e.preventDefault();await api('/api/me/profile','PUT',{bio:new FormData(e.target).get('bio')});dlg.close();toast('Bio saved');profileView(id)};
+  };
+}
+
+/* ---------- shared playlist page ---------- */
+async function plView(id){
+  if(gate('Playlist'))return;
+  const p=await api(`/api/playlists/${id}/view`);
+  view.innerHTML=`<div class="head"><div><h1>${esc(p.playlist_name)}</h1><p class="muted">by <a href="#/u/${p.owner_id}">${esc(p.owner)}</a> &middot; ${p.songs.length} songs &middot; ${p.is_public?'public':'private'}</p></div>
+    <div>${p.mine?`<button class="btn" id="tp">${p.is_public?'Make private':'Make public'}</button> <button class="btn primary" id="sp">Start a listening party</button>`:'<button class="btn primary" id="cp">Save a copy to my playlists</button>'}</div></div>
+   <table class="songs">${p.songs.map(s=>`<tr><td>${esc(s.song_name)}</td><td><a href="#/artist/${s.artist_id}" class="muted">${esc(s.artist_name)}</a></td><td>${fmt(s.duration)}</td><td style="text-align:right">${watch(s)}</td></tr>`).join('')}</table>`;
+  if(p.mine){
+    $('#tp').onclick=async()=>{await api('/api/playlists/'+id,'PUT',{is_public:!p.is_public});toast(p.is_public?'Now private':'Now public, your followers can see it');plView(id)};
+    $('#sp').onclick=()=>startParty(id,p.playlist_name);
+  }else $('#cp').onclick=async()=>{const r=await api(`/api/playlists/${id}/copy`,'POST');toast('Saved to your playlists');go('#/playlists')};
+}
+
+/* ---------- feed ---------- */
+async function feedView(){
+  if(gate('Feed'))return;
+  const [items,sug]=await Promise.all([api('/api/feed'),api('/api/suggestions')]);
+  const line=a=>{
+    const who=`<a href="#/u/${a.user_id}">${esc(a.username)}</a>`;
+    if(a.action_type==='FOLLOW')return `${who} started following <a href="#/u/${a.ref_id}">${esc(a.ref_text)}</a>`;
+    if(a.action_type==='PLAYLIST')return `${who} shared the playlist <a href="#/pl/${a.ref_id}">${esc(a.ref_text)}</a>`;
+    return `${who} is hosting a live party <a href="#/party/${a.ref_id}">${esc(a.ref_text)}</a> <span class="pill live">live</span>`;
+  };
+  view.innerHTML=`<h1>Your feed</h1><div class="two"><section>
+    ${items.length?`<ul class="feed">${items.map(a=>`<li>${avatar(a.username)}<span>${line(a)}</span><span class="when">${dt(a.created_at)}</span></li>`).join('')}</ul>`
+      :'<p class="muted">Follow people to see their public playlists, new follows and live parties here.</p><a class="btn primary" href="#/people">Find people</a>'}</section>
+    <section><h2>People you may like</h2><div class="cards" style="grid-template-columns:1fr">${sug.map(personCard).join('')||'<p class="muted">No suggestions yet.</p>'}</div></section></div>`;
+  bindFollow();
+}
+
+/* ---------- messages ---------- */
+async function convoView(){
+  if(gate('Messages'))return;
+  const c=await api('/api/messages');
+  view.innerHTML=`<h1>Messages</h1>${c.length?`<ul class="feed">${c.map(x=>`<li>${avatar(x.username)}<a href="#/messages/${x.user_id}"><strong>${esc(x.username)}</strong></a>
+    <span class="muted" style="max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(x.last_body)}</span>${x.unread?`<b class="badge">${x.unread}</b>`:''}<span class="when">${dt(x.last_at)}</span></li>`).join('')}</ul>`
+    :'<p class="muted">No conversations yet. Open someone\'s profile and press Message.</p><a class="btn primary" href="#/people">Find people</a>'}`;
+  me=await api('/api/me');renderNav();
+}
+async function threadView(oid){
+  if(gate('Messages'))return;
+  const first=await api('/api/messages/'+oid);let last=0;
+  view.innerHTML=`<div class="head"><div><h1>${esc(first.user.username)}</h1><p class="muted"><a href="#/u/${oid}">Profile</a> &middot; <a href="#/messages">All messages</a></p></div></div>
+   <div class="chat" id="msgs"></div>
+   <form id="mf" class="inline"><input type="text" name="body" maxlength="500" placeholder="Write a message" autocomplete="off" required><button class="btn primary">Send</button></form>`;
+  const box=$('#msgs');
+  const paint=ms=>{ms.forEach(m=>{last=Math.max(last,m.message_id);
+    box.insertAdjacentHTML('beforeend',`<div class="bub ${m.sender_id===me.user_id?'me':''}">${esc(m.body)}<small>${hm(m.sent_at)}</small></div>`)});
+    if(ms.length)box.scrollTop=box.scrollHeight};
+  const tick=async()=>paint((await api(`/api/messages/${oid}?since=${last}`)).messages);
+  paint(first.messages);
+  $('#mf').onsubmit=async e=>{e.preventDefault();const i=e.target.body,b=i.value;i.value='';
+    try{await api('/api/messages/'+oid,'POST',{body:b});await tick()}catch(x){toast(x.message);i.value=b}};
+  poll=setInterval(()=>tick().catch(()=>{}),3000);
+  me=await api('/api/me');renderNav();
+}
+
+/* ---------- listening parties ---------- */
+async function startParty(plId,plName){
+  const go2=async(id,name)=>{try{const r=await api('/api/parties','POST',{name,playlist_id:id});dlg.close();toast('Party started. Code '+r.invite_code);go('#/party/'+r.party_id)}catch(x){toast(x.message)}};
+  if(plId)return modal(`<form id="pf"><h3>Start a listening party</h3><label>Party name<input type="text" name="name" required maxlength="80" value="${esc(plName||'')}"></label>
+    <div class="actions"><button class="btn primary">Start</button><button type="button" class="btn" onclick="dlg.close()">Cancel</button></div></form>`),
+    $('#pf').onsubmit=e=>{e.preventDefault();go2(plId,new FormData(e.target).get('name'))};
+  const pls=(await api('/api/playlists')).filter(p=>p.song_count>0);
+  modal(`<form id="pf"><h3>Start a listening party</h3><label>Party name<input type="text" name="name" required maxlength="80"></label>
+    <label>Playlist<select name="pl" style="width:100%;padding:10px;border:1px solid var(--line);border-radius:10px">${pls.map(p=>`<option value="${p.playlist_id}">${esc(p.playlist_name)} (${p.song_count})</option>`).join('')}</select></label>
+    ${pls.length?'':'<p class="err">You need a playlist with songs first.</p>'}
+    <div class="actions"><button class="btn primary" ${pls.length?'':'disabled'}>Start</button><button type="button" class="btn" onclick="dlg.close()">Cancel</button></div></form>`);
+  $('#pf').onsubmit=e=>{e.preventDefault();const f=new FormData(e.target);go2(+f.get('pl'),f.get('name'))};
+}
+async function partiesView(){
+  if(gate('Listening parties'))return;
+  const ps=await api('/api/parties');
+  view.innerHTML=`<div class="head"><div><h1>Listening parties</h1><p class="muted">Everyone in a party hears the same track at the same moment. The host controls playback.</p></div>
+    <div><button class="btn primary" id="np2">Start a party</button></div></div>
+   <form id="jc" class="inline" style="max-width:360px"><input type="text" name="code" placeholder="Have an invite code?" maxlength="8"><button class="btn">Join</button></form>
+   <h2 style="margin-top:28px">Live now</h2>
+   ${ps.length?`<div class="cards">${ps.map(p=>`<div class="pcard"><span><strong>${esc(p.party_name)}</strong><br><small class="muted">hosted by ${esc(p.host)} &middot; ${p.listeners} listening &middot; ${p.tracks} tracks</small></span>
+     <a class="btn ${p.joined?'':'primary'}" href="#/party/${p.party_id}" data-p="${p.party_id}" data-j="${p.joined}">${p.joined?'Open':'Join'}</a></div>`).join('')}</div>`:'<p class="muted">No live parties. Start one from any of your playlists.</p>'}`;
+  $('#np2').onclick=()=>startParty();
+  $('#jc').onsubmit=async e=>{e.preventDefault();try{const r=await api('/api/parties/join-code','POST',{code:new FormData(e.target).get('code')});go('#/party/'+r.party_id)}catch(x){toast(x.message)}};
+  view.querySelectorAll('a[data-p]').forEach(a=>a.onclick=async e=>{if(a.dataset.j==='1')return;e.preventDefault();
+    try{await api(`/api/parties/${a.dataset.p}/join`,'POST');go('#/party/'+a.dataset.p)}catch(x){toast(x.message)}});
+}
+async function partyView(id){
+  if(gate('Listening party'))return;
+  let st;
+  try{st=await api('/api/parties/'+id)}
+  catch(e){
+    view.innerHTML=`<h1>Listening party</h1><p class="muted">${esc(e.message)}</p>${/join/i.test(e.message)?'<button class="btn primary" id="jn">Join this party</button>':''}`;
+    if($('#jn'))$('#jn').onclick=async()=>{try{await api(`/api/parties/${id}/join`,'POST');partyView(id)}catch(x){toast(x.message)}};
+    return;
+  }
+  let lastChat=0, snap=st, snapAt=Date.now(), nowKey='', restSig='';
+  view.innerHTML=`<div class="head"><div><h1 id="pn"></h1><p class="muted" id="pm"></p></div><div id="pa"></div></div>
+   <div class="two"><section><div class="np" id="npb"></div><h2>Up next</h2><ol class="sim" id="trk"></ol></section>
+   <section><h2>Listeners</h2><div id="mem" style="margin-bottom:20px"></div><h2>Chat</h2><div class="chat short" id="pc"></div>
+    <form id="cf" class="inline"><input type="text" name="body" maxlength="300" placeholder="Say something" autocomplete="off" required><button class="btn primary">Send</button></form></section></div>`;
+  const control=async a=>{try{await api(`/api/parties/${id}/control`,'POST',{action:a});await refresh()}catch(x){toast(x.message)}};
+  function drawNow(){
+    const p=snap.party,t=snap.tracks[p.current_idx];
+    if(!t){$('#npb').innerHTML='<p>This playlist has no tracks.</p>';return}
+    const ended=p.status!=='LIVE';
+    const el=Math.min(t.duration,snap.elapsed+(p.is_playing&&!ended?(Date.now()-snapAt)/1000:0));
+    const key=[p.current_idx,p.is_playing,p.status,snap.is_host,t.song_id].join('|');
+    if(key===nowKey&&$('#pbar')){$('#pbar').style.width=(el/t.duration*100).toFixed(1)+'%';$('#t1').textContent=fmt(Math.floor(el));return}   // only the progress moved
+    nowKey=key;
+    $('#npb').innerHTML=`<small class="muted">${ended?'Party ended':p.is_playing?'Now playing':'Paused'} &middot; track ${p.current_idx+1} of ${snap.tracks.length}</small>
+      <h2>${esc(t.song_name)}</h2><div class="muted">${esc(t.artist_name)}</div>
+      ${ytOK(t.youtube_url)?`<p style="margin:12px 0 0"><a class="btn yt" href="${esc(t.youtube_url)}" target="_blank" rel="noopener noreferrer">&#9654; Watch this song on YouTube</a></p>`:''}
+      <div class="prog"><i id="pbar" style="width:${(el/t.duration*100).toFixed(1)}%"></i></div>
+      <div class="muted small" style="display:flex;justify-content:space-between"><span id="t1">${fmt(Math.floor(el))}</span><span>${fmt(t.duration)}</span></div>
+      ${snap.is_host&&!ended?`<div class="ctl"><button class="btn" data-a="PREV">Prev</button><button class="btn primary" data-a="${p.is_playing?'PAUSE':'PLAY'}">${p.is_playing?'Pause':'Play'}</button><button class="btn" data-a="NEXT">Next</button></div>`
+        :(ended?'':'<p class="muted small" style="margin:14px 0 0">The host controls playback.</p>')}`;
+    $('#npb').querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>control(b.dataset.a));
+  }
+  function drawRest(){
+    const p=snap.party;
+    const sig=JSON.stringify([p,snap.members,snap.tracks.map(t=>t.song_id)]);
+    if(sig===restSig)return;restSig=sig;
+    $('#pn').textContent=p.party_name;
+    $('#pm').innerHTML=`hosted by ${esc(p.host)} &middot; invite code <strong>${esc(p.invite_code)}</strong> ${p.status==='LIVE'?'<span class="pill live">live</span>':'<span class="pill off">ended</span>'}`;
+    $('#pa').innerHTML=p.status==='LIVE'?(snap.is_host?'<button class="btn danger" id="ep">End party</button>':'<button class="btn" id="lp">Leave</button>')+(me.role==='ADMIN'&&!snap.is_host?' <button class="btn danger" id="ep">End party (admin)</button>':''):'<a class="btn" href="#/parties">Back to parties</a>';
+    if($('#ep'))$('#ep').onclick=async()=>{if(confirm('End this party for everyone?')){await api(`/api/parties/${id}/end`,'POST');refresh()}};
+    if($('#lp'))$('#lp').onclick=async()=>{await api(`/api/parties/${id}/leave`,'POST');go('#/parties')};
+    $('#trk').innerHTML=snap.tracks.map(t=>`<li class="${t.idx===p.current_idx?'cur':''}"><span><strong>${esc(t.song_name)}</strong><br><small class="muted">${esc(t.artist_name)}</small></span><span class="muted">${fmt(t.duration)} ${watch(t)}</span></li>`).join('');
+    $('#mem').innerHTML=snap.members.map(m=>`<a class="tag" style="--c:${gc(m.username)}" href="#/u/${m.user_id}">${esc(m.username)}${m.is_host?' (host)':''}</a>`).join('');
+  }
+  function drawChat(ms){
+    const box=$('#pc');if(!box)return;
+    ms.forEach(m=>{lastChat=Math.max(lastChat,m.msg_id);
+      box.insertAdjacentHTML('beforeend',`<div class="bub ${m.user_id===me.user_id?'me':''}"><b>${esc(m.username)}</b>${esc(m.body)}<small>${hm(m.sent_at)}</small></div>`)});
+    if(ms.length)box.scrollTop=box.scrollHeight;
+  }
+  async function refresh(){
+    try{snap=await api(`/api/parties/${id}?since=${lastChat}`);snapAt=Date.now();drawRest();drawNow();drawChat(snap.chat);
+      if(snap.party.status!=='LIVE')stopPoll()}
+    catch(x){stopPoll();view.innerHTML=`<h1>Listening party</h1><p class="muted">${esc(x.message)}</p><a class="btn" href="#/parties">Back to parties</a>`}
+  }
+  drawRest();drawNow();drawChat(st.chat);
+  $('#cf').onsubmit=async e=>{e.preventDefault();const i=e.target.body,b=i.value;i.value='';
+    try{await api(`/api/parties/${id}/chat`,'POST',{body:b});await refresh()}catch(x){toast(x.message);i.value=b}};
+  poll=setInterval(refresh,2500);
+  tick2=setInterval(()=>{if(snap.party.status==='LIVE'&&snap.party.is_playing)drawNow()},1000);
+}
+
+/* ---------- admin console ---------- */
+async function adminView(tab='overview',q=''){
+  if(gate('Admin'))return;
+  if(me.role!=='ADMIN'){view.innerHTML='<h1>Admin</h1><p class="err">Admin access required.</p>';return}
+  const T=[['overview','Overview'],['users','Users'],['parties','Parties'],['content','Content'],['audit','Audit log'],['news','Announcements']];
+  view.innerHTML=`<h1>Admin console</h1><div class="tabs">${T.map(t=>`<button class="chip ${t[0]===tab?'on':''}" data-t="${t[0]}">${t[1]}</button>`).join('')}</div><div id="ab"></div>`;
+  view.querySelectorAll('.tabs .chip').forEach(b=>b.onclick=()=>adminView(b.dataset.t));
+  const ab=$('#ab'), re=()=>adminView(tab,q);
+  const run=async(fn,msg)=>{try{await fn();if(msg)toast(msg);re()}catch(x){toast(x.message)}};
+
+  if(tab==='overview'){
+    const s=await api('/api/admin/stats');
+    const C=[['users','Users'],['suspended','Suspended'],['admins','Admins'],['artists','Artists'],['songs','Songs'],['playlists','Playlists'],['public_playlists','Public playlists'],['follows','Follows'],['messages','Messages'],['live_parties','Live parties'],['total_parties','Parties ever']];
+    ab.innerHTML=`<div class="stats">${C.map(c=>`<div class="stat"><b>${s[c[0]]}</b><span>${c[1]}</span></div>`).join('')}</div>
+     <div class="row2"><div><h2>Most followed</h2><ol class="sim">${s.top_followed.map(x=>`<li><strong>${esc(x.username)}</strong><span class="muted">${x.followers} followers</span></li>`).join('')||'<p class="muted">No follows yet.</p>'}</ol></div>
+     <div><h2>Most playlisted artists</h2><ol class="sim">${s.top_artists.map(x=>`<li><strong>${esc(x.artist_name)}</strong><span class="muted">${x.adds} adds</span></li>`).join('')||'<p class="muted">No playlist data yet.</p>'}</ol></div></div>`;
+  }
+  if(tab==='users'){
+    const us=await api('/api/admin/users'+(q?'?q='+encodeURIComponent(q):''));
+    ab.innerHTML=`<form id="uq" class="inline" style="max-width:420px"><input type="text" name="q" value="${esc(q)}" placeholder="Search username or email"><button class="btn">Search</button></form>
+     <div class="scroll"><table class="tbl" style="margin-top:16px"><tr><th>User</th><th>Email</th><th>Role</th><th>Status</th><th>Followers</th><th>Playlists</th><th>Actions</th></tr>
+     ${us.map(u=>{const self=u.user_id===me.user_id;return `<tr><td><a href="#/u/${u.user_id}"><strong>${esc(u.username)}</strong></a></td><td>${esc(u.email)}</td>
+      <td><span class="pill">${u.user_role}</span></td><td>${u.is_active?'<span class="pill live">active</span>':'<span class="pill off">suspended</span>'}</td><td>${u.followers}</td><td>${u.playlists}</td>
+      <td>${self?'<span class="muted">you</span>':`<button class="btn" data-a="st" data-u="${u.user_id}" data-v="${u.is_active?0:1}">${u.is_active?'Suspend':'Activate'}</button><button class="btn" data-a="ro" data-u="${u.user_id}" data-v="${u.user_role==='ADMIN'?'USER':'ADMIN'}">${u.user_role==='ADMIN'?'Remove admin':'Make admin'}</button><button class="btn danger" data-a="dl" data-u="${u.user_id}" data-n="${esc(u.username)}">Delete</button>`}</td></tr>`}).join('')}</table></div>`;
+    $('#uq').onsubmit=e=>{e.preventDefault();adminView('users',new FormData(e.target).get('q').trim())};
+    ab.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>{
+      const u=b.dataset.u,a=b.dataset.a;
+      if(a==='st')run(()=>api(`/api/admin/users/${u}/status`,'POST',{active:b.dataset.v==='1'}),b.dataset.v==='1'?'Account activated':'Account suspended');
+      if(a==='ro')run(()=>api(`/api/admin/users/${u}/role`,'POST',{role:b.dataset.v}),'Role updated');
+      if(a==='dl'&&confirm(`Delete ${b.dataset.n}? Their playlists, follows and messages are removed too.`))run(()=>api('/api/admin/users/'+u,'DELETE'),'User deleted');
+    });
+  }
+  if(tab==='parties'){
+    const ps=await api('/api/admin/parties');
+    ab.innerHTML=`<form id="cl" class="inline" style="max-width:460px"><span style="align-self:center">End live parties older than</span><input type="number" name="h" value="6" min="0" step="1" style="width:80px"><span style="align-self:center">hours</span><button class="btn primary">Clean up</button></form>
+     <div class="scroll"><table class="tbl" style="margin-top:16px"><tr><th>Party</th><th>Host</th><th>Status</th><th>Listeners</th><th>Started</th><th></th></tr>
+     ${ps.map(p=>`<tr><td><strong>${esc(p.party_name)}</strong></td><td>${esc(p.host)}</td><td>${p.status==='LIVE'?'<span class="pill live">live</span>':'<span class="pill off">ended</span>'}</td><td>${p.listeners}</td><td>${dt(p.created_at)}</td>
+      <td>${p.status==='LIVE'?`<button class="btn danger" data-e="${p.party_id}">End</button>`:''}</td></tr>`).join('')}</table></div>`;
+    $('#cl').onsubmit=async e=>{e.preventDefault();try{const r=await api('/api/admin/parties/cleanup','POST',{hours:+new FormData(e.target).get('h')});toast(r.ended+' parties ended');re()}catch(x){toast(x.message)}};
+    ab.querySelectorAll('[data-e]').forEach(b=>b.onclick=()=>run(()=>api(`/api/parties/${b.dataset.e}/end`,'POST'),'Party ended'));
+  }
+  if(tab==='content'){
+    if(!GEN.length||true)GEN=await api('/api/genres');
+    const pls=await api('/api/admin/playlists');
+    ab.innerHTML=`<div class="row2"><div><h2>Genres</h2>
+      <form id="gf" class="inline"><input type="text" name="n" placeholder="New genre" required maxlength="50"><button class="btn primary">Add</button></form>
+      <ul class="plist">${GEN.map(g=>`<li class="inline" style="justify-content:space-between;margin:0;padding:6px 0;border-bottom:1px solid var(--line)"><span>${esc(g.genre_name)}</span><span><button class="btn" data-r="${g.genre_id}" data-n="${esc(g.genre_name)}">Rename</button> <button class="btn danger" data-d="${g.genre_id}">Delete</button></span></li>`).join('')}</ul></div>
+     <div><h2>Add a song</h2><form id="sf"><label>Artist name<input type="text" name="artist" required placeholder="Start typing, first match is used"></label>
+       <label>Song title<input type="text" name="song" required maxlength="150"></label><label>Album (optional)<input type="text" name="album" maxlength="150"></label>
+       <label>YouTube link (optional)<input type="text" name="yt" placeholder="https://www.youtube.com/watch?v=..."></label>
+       <label>Duration in seconds<input type="number" name="dur" min="1" max="3600" value="200" required></label>
+       <label>Genre<select name="g" style="width:100%;padding:10px;border:1px solid var(--line);border-radius:10px">${GEN.map(g=>`<option value="${g.genre_id}">${esc(g.genre_name)}</option>`).join('')}</select></label>
+       <button class="btn primary">Add song</button> <button type="button" class="btn" id="aa">Add artist</button></form></div></div>
+     <h2 style="margin-top:32px">Playlist moderation</h2><div class="scroll"><table class="tbl"><tr><th>Playlist</th><th>Owner</th><th>Songs</th><th>Visibility</th><th></th></tr>
+     ${pls.map(p=>`<tr><td><a href="#/pl/${p.playlist_id}">${esc(p.playlist_name)}</a></td><td>${esc(p.owner)}</td><td>${p.song_count}</td><td>${p.is_public?'public':'private'}</td><td><button class="btn danger" data-p="${p.playlist_id}">Delete</button></td></tr>`).join('')}</table></div>`;
+    $('#gf').onsubmit=e=>{e.preventDefault();run(()=>api('/api/admin/genres','POST',{name:new FormData(e.target).get('n')}),'Genre added')};
+    ab.querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>{const n=prompt('Rename genre:',b.dataset.n);if(n)run(()=>api('/api/admin/genres/'+b.dataset.r,'PUT',{name:n}),'Genre renamed')});
+    ab.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{if(confirm('Delete this genre?'))run(()=>api('/api/admin/genres/'+b.dataset.d,'DELETE'),'Genre deleted')});
+    ab.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{if(confirm('Delete this playlist?'))run(()=>api('/api/admin/playlists/'+b.dataset.p,'DELETE'),'Playlist deleted')});
+    $('#aa').onclick=()=>artistModal(null);
+    $('#sf').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);
+      try{const m=await api('/api/search?q='+encodeURIComponent(f.get('artist')));
+        if(!m.length)return toast('No artist matches that name');
+        await api('/api/admin/songs','POST',{artist_id:m[0].artist_id,song_name:f.get('song'),album_name:f.get('album'),youtube_url:f.get('yt'),duration:+f.get('dur'),genre_id:+f.get('g')});
+        toast('Song added to '+m[0].artist_name);e.target.reset()}catch(x){toast(x.message)}};
+  }
+  if(tab==='audit'){
+    const L=await api('/api/admin/audit');
+    ab.innerHTML=`<p class="muted">Every admin action is written to the database by the PL/SQL procedure sp_audit.</p><div class="scroll"><table class="tbl"><tr><th>When</th><th>Admin</th><th>Action</th><th>Target</th><th>Details</th></tr>
+     ${L.map(l=>`<tr><td>${dt(l.created_at)}</td><td>${esc(l.admin||'(deleted)')}</td><td><span class="pill">${esc(l.action)}</span></td><td>${esc(l.target_type||'')} ${l.target_id??''}</td><td>${esc(l.details||'')}</td></tr>`).join('')||'<tr><td colspan="5" class="muted">Nothing logged yet.</td></tr>'}</table></div>`;
+  }
+  if(tab==='news'){
+    const A=await api('/api/announcements');
+    ab.innerHTML=`<p class="muted">Shows as a banner on the home page for everyone. The latest three are kept visible.</p>
+     <form id="af2"><label>New announcement<textarea name="m" rows="3" maxlength="300" required></textarea></label><button class="btn primary">Publish</button></form>
+     <ul class="plist" style="margin-top:20px">${A.map(a=>`<li class="inline" style="justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line)"><span>${esc(a.message)}<br><small class="muted">${dt(a.created_at)}</small></span><button class="btn danger" data-x="${a.announcement_id}">Remove</button></li>`).join('')}</ul>`;
+    $('#af2').onsubmit=e=>{e.preventDefault();run(()=>api('/api/admin/announcements','POST',{message:new FormData(e.target).get('m')}),'Published')};
+    ab.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>run(()=>api('/api/admin/announcements/'+b.dataset.x,'DELETE'),'Removed'));
+  }
+}
+
+/* keep the Messages badge fresh */
+setInterval(()=>{if(!me.loggedIn)return;api('/api/me').then(r=>{if(r.loggedIn!==me.loggedIn||r.unread!==me.unread){me=r;renderNav()}}).catch(()=>{})},20000);
+
+/* ---------- router ---------- */
+async function route(){
+  stopPoll();
+  const h=location.hash.slice(1)||'/';let m;
+  try{
+    if(m=h.match(/^\/artist\/(\d+)/))await artistView(+m[1]);
+    else if(m=h.match(/^\/u\/(\d+)/))await profileView(+m[1]);
+    else if(m=h.match(/^\/pl\/(\d+)/))await plView(+m[1]);
+    else if(m=h.match(/^\/messages\/(\d+)/))await threadView(+m[1]);
+    else if(h==='/messages')await convoView();
+    else if(m=h.match(/^\/party\/(\d+)/))await partyView(+m[1]);
+    else if(h==='/parties')await partiesView();
+    else if(h==='/people')await peopleView();
+    else if(h==='/feed')await feedView();
+    else if(h==='/admin')await adminView();
+    else if(h==='/playlists')await playlistsView();
+    else await homeView();
+  }catch(e){view.innerHTML=`<p class="err">${esc(e.message)}</p>`}
+  window.scrollTo(0,0);
+}
+window.addEventListener('hashchange',route);
+refreshMe().then(route);
+</script>
+</body>
+</html>
